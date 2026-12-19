@@ -47,7 +47,7 @@ jobs:
               elif "चाँदी" in rt and "१ तोला" in rt:
                   silver = val
 
-          if not gold:
+          if gold < 50000:
               print("No gold price in API response — skipping update")
               sys.exit(0)
 
