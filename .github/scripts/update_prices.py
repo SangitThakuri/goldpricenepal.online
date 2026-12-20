@@ -16,6 +16,7 @@ date      = os.environ['DATE']
 timestamp = os.environ['TIMESTAMP']
 hist_path  = 'data/history.json'
 price_path = 'data/prices.json'
+TOLA_GRAMS = 11.664
 
 # Refuse implausible values instead of persisting garbage (e.g. the API
 # occasionally returns a placeholder of 1 for gold when the market is closed).
@@ -76,3 +77,113 @@ for page in glob.glob('*.html') + glob.glob('blog/*.html') + glob.glob('ne/*.htm
         with open(page, 'w', encoding='utf-8') as f:
             f.write(patched)
 print(f'Static update timestamps set to {updated_label}')
+
+# ── Server-render prices into static HTML ────────────────────────────────
+# Crawlers that do not execute JavaScript should still see real numbers.
+def money(v):
+    return f'{int(round(v)):,}'
+
+
+def gram(v):
+    return money(v / TOLA_GRAMS)
+
+
+values = {
+    '24k-tola':   'NPR ' + money(gold),
+    '22k-tola':   'NPR ' + money(gold * 22 / 24),
+    '18k-tola':   'NPR ' + money(gold * 18 / 24),
+    '14k-tola':   'NPR ' + money(gold * 14 / 24),
+    '24k-gram':   'NPR ' + gram(gold) + '/g',
+    '22k-gram':   'NPR ' + gram(gold * 22 / 24) + '/g',
+    '18k-gram':   'NPR ' + gram(gold * 18 / 24) + '/g',
+    '14k-tola':   'NPR ' + money(gold * 14 / 24),
+    '14k-gram':   'NPR ' + gram(gold * 14 / 24) + '/g',
+    'silver-tola':'NPR ' + money(silver),
+    'silver-gram':'NPR ' + gram(silver) + '/g',
+    'yesterday':  money(gold_prev),
+}
+for _k in ('24k','22k','18k','14k'):
+    values[f'{_k}-10g'] = 'NPR ' + money(gold * int(_k.rstrip('k')) / 24 / TOLA_GRAMS * 10)
+    values[f'{_k}-5g']  = 'NPR ' + money(gold * int(_k.rstrip('k')) / 24 / TOLA_GRAMS * 5)
+values['silver-10g'] = 'NPR ' + money(silver / TOLA_GRAMS * 10)
+values['silver-5g']  = 'NPR ' + money(silver / TOLA_GRAMS * 5)
+id_values = dict(values)
+id_values.update({
+    'price-24k':   values['24k-tola'],
+    'price-22k':   values['22k-tola'],
+    'price-18k':   values['18k-tola'],
+    'price-24k-gram': values['24k-gram'],
+    'price-22k-gram': values['22k-gram'],
+    'price-18k-gram': values['18k-gram'],
+    'hero-silver-tola': values['silver-tola'],
+    'hero-silver-gram': values['silver-gram'],
+    'silver-price': values['silver-tola'] + '/tola',
+    'stat-24k-tola': money(gold),
+    'stat-22k-tola': money(gold * 22 / 24),
+    'stat-silver-tola': money(silver),
+    'stat-yesterday': money(gold_prev),
+    'ticker-gold': values['24k-tola'] + '/tola',
+    'ticker-22k':  values['22k-tola'] + '/tola',
+    'ticker-silver': values['silver-tola'] + '/tola',
+})
+for k in ('24k','22k','18k','14k'):
+    ratio = int(k.rstrip('k')) / 24
+    id_values[f'tbl-{k}-tola'] = values[f'{k}-tola']
+    id_values[f'tbl-{k}-gram'] = values[f'{k}-gram']
+    id_values[f'tbl-{k}-10g']  = 'NPR ' + money(gold * ratio / TOLA_GRAMS * 10)
+id_values['tbl-silver-tola'] = values['silver-tola']
+id_values['tbl-silver-gram'] = 'NPR ' + gram(silver)
+id_values['tbl-silver-10g']  = 'NPR ' + money(silver / TOLA_GRAMS * 10)
+
+date_label = datetime.strptime(date, '%Y-%m-%d').strftime('%b %d, %Y')
+titles = {
+    'index.html': f"Today's Gold Price in Nepal | 24K NPR {money(gold)}/Tola",
+    '24k-gold-price-nepal.html': f"24K Gold Price in Nepal Today | NPR {money(gold)}/Tola",
+    '22k-gold-price-nepal.html': f"22K Tejabi Gold Price in Nepal | NPR {money(gold * 22 / 24)}/Tola",
+    'silver-price-nepal.html': f"Silver Price in Nepal Today | NPR {money(silver)}/Tola",
+}
+descriptions = {
+    'index.html': (f"Today's gold price in Nepal ({date_label}): 24K NPR {money(gold)}/tola, "
+                   f"22K NPR {money(gold * 22 / 24)}/tola, silver NPR {money(silver)}/tola. "
+                   "Official FENEGOSIDA rate with free calculator."),
+    '24k-gold-price-nepal.html': (f"24K fine gold in Nepal today ({date_label}): NPR {money(gold)}/tola, "
+                                  f"NPR {gram(gold)}/gram. Official FENEGOSIDA rate with calculator."),
+    '22k-gold-price-nepal.html': (f"22K tejabi gold in Nepal today ({date_label}): NPR {money(gold * 22 / 24)}/tola, "
+                                  f"NPR {gram(gold * 22 / 24)}/gram. Official FENEGOSIDA rate."),
+    'silver-price-nepal.html': (f"Silver price in Nepal today ({date_label}): NPR {money(silver)}/tola, "
+                                f"NPR {gram(silver)}/gram. Official FENEGOSIDA silver rate."),
+}
+for city in ('kathmandu','pokhara','birgunj','biratnagar','butwal'):
+    f = f'gold-price-{city}.html'
+    titles[f] = f"Gold Price in {city.title()} Today | 24K NPR {money(gold)}/Tola"
+    descriptions[f] = (f"Today's gold price in {city.title()}, Nepal ({date_label}): 24K NPR {money(gold)}/tola, "
+                       f"22K NPR {money(gold * 22 / 24)}/tola. Official FENEGOSIDA rate.")
+
+for page in glob.glob('*.html') + glob.glob('blog/*.html') + glob.glob('ne/*.html'):
+    with open(page, encoding='utf-8') as f:
+        html_text = f.read()
+    original = html_text
+
+    # elements addressed by id
+    for key, text in id_values.items():
+        if not text: continue
+        pat = re.compile(r'(<[a-zA-Z][^>]*\bid="' + re.escape(key) + r'"[^>]*>)[^<]*(</[a-zA-Z][^>]*>)')
+        html_text = pat.sub(lambda m, t=text: m.group(1) + t + m.group(2), html_text)
+
+    # explicit inline spans in article copy
+    for key, text in values.items():
+        pat = re.compile(r'(<span[^>]*\bdata-price="' + re.escape(key) + r'"[^>]*>)[^<]*(</span>)')
+        html_text = pat.sub(lambda m, t=text: m.group(1) + t + m.group(2), html_text)
+
+    if page in titles:
+        html_text = re.sub(r'<title>.*?</title>', '<title>' + titles[page] + '</title>', html_text,
+                           count=1, flags=re.S | re.I)
+    if page in descriptions:
+        escaped = descriptions[page].replace('&', '&amp;').replace('"', '&quot;')
+        html_text = re.sub(r'(<meta name="description" content=")[^"]*(")',
+                           lambda m: m.group(1) + escaped + m.group(2), html_text, count=1)
+
+    if html_text != original:
+        with open(page, 'w', encoding='utf-8') as f:
+            f.write(html_text)
+print(f'Server-rendered prices and metadata for {date_label}')
