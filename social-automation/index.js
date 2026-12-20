@@ -19,12 +19,35 @@
  */
 
 import 'dotenv/config';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import { writeFile } from 'fs/promises';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/* ─────────────────────────────────────────
+   Bundled fonts — NEVER rely on the CI runner's system fonts.
+   GitHub Actions ubuntu-latest changed its fontconfig defaults in late 2025;
+   generic "sans-serif" began resolving to an emoji-only face (digits +
+   emoji render, Latin text silently disappears). Registering the TTFs we
+   ship in fonts/ makes rendering identical locally and on any runner.
+───────────────────────────────────────── */
+const FONT_FAMILY = 'GPN Noto Sans';
+const FONT_FILES  = [
+  resolve(__dirname, 'fonts/NotoSans-Regular.ttf'),
+  resolve(__dirname, 'fonts/NotoSans-Bold.ttf'),
+];
+for (const path of FONT_FILES) {
+  try {
+    if (!GlobalFonts.registerFromPath(path, FONT_FAMILY)) {
+      throw new Error('font registration returned empty');
+    }
+  } catch (err) {
+    throw new Error(`Failed to register bundled font ${path}: ${err.message}`);
+  }
+}
+const font = (size, weight = '') => `${weight ? weight + ' ' : ''}${size}px "${FONT_FAMILY}", sans-serif`;
 
 /* ─────────────────────────────────────────
    Config
@@ -125,6 +148,37 @@ function rrect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Vector lightbulb instead of the 💡 emoji: emoji-only fallback fonts are what
+// replaced the Latin glyphs on the CI runner, so keep emoji out of canvas text.
+function drawLightbulb(ctx, x, y, color = '#E4B84D') {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle   = color;
+  ctx.lineWidth   = 2;
+  ctx.lineCap     = 'round';
+
+  ctx.beginPath();                       // glass
+  ctx.arc(x, y - 6, 7, Math.PI, 0);
+  ctx.lineTo(x + 7, y + 1);
+  ctx.lineTo(x - 7, y + 1);
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.beginPath();                       // filament
+  ctx.moveTo(x - 3, y + 1);
+  ctx.lineTo(x, y - 4);
+  ctx.lineTo(x + 3, y + 1);
+  ctx.stroke();
+
+  ctx.fillRect(x - 5, y + 3, 10, 2);     // screw base
+  ctx.fillRect(x - 4, y + 7, 8, 2);
+  ctx.beginPath();
+  ctx.moveTo(x - 3, y + 11);
+  ctx.lineTo(x + 3, y + 11);
+  ctx.stroke();
+  ctx.restore();
+}
+
 async function renderGraphic(prices) {
   console.log('\n[2/3] Rendering 1080×1080 graphic…');
 
@@ -183,23 +237,23 @@ async function renderGraphic(prices) {
   ctx.fillStyle = '#10B981';
   ctx.fill();
 
-  ctx.font = 'bold 16px sans-serif';
+  ctx.font = font(16, 'bold');
   ctx.fillStyle = '#10B981';
   ctx.textAlign = 'left';
   ctx.fillText('LIVE', badgeX - 50, badgeY + 1);
 
   /* ── Date ── */
-  ctx.font = '20px sans-serif';
+  ctx.font = font(20);
   ctx.fillStyle = '#6B7280';
   ctx.textAlign = 'center';
   ctx.fillText(nepaliDate(), cx, 78);
 
   /* ── Main title ── */
-  ctx.font = 'bold 58px sans-serif';
+  ctx.font = font(58, 'bold');
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText("TODAY'S GOLD PRICE", cx, 164);
 
-  ctx.font = 'bold 58px sans-serif';
+  ctx.font = font(58, 'bold');
   const titleGrad = ctx.createLinearGradient(200, 0, W - 200, 0);
   titleGrad.addColorStop(0, '#C9972E');
   titleGrad.addColorStop(0.5, '#E4B84D');
@@ -217,7 +271,7 @@ async function renderGraphic(prices) {
   ctx.fillRect(100, 260, W - 200, 2);
 
   /* Source label */
-  ctx.font = '18px sans-serif';
+  ctx.font = font(18);
   ctx.fillStyle = '#4B5563';
   ctx.fillText('Official rate by FENEGOSIDA  ·  Per tola (11.664 g)', cx, 298);
 
@@ -270,13 +324,13 @@ async function renderGraphic(prices) {
     ctx.stroke();
 
     /* Label */
-    ctx.font = 'bold 22px sans-serif';
+    ctx.font = font(22, 'bold');
     ctx.fillStyle = card.fg;
     ctx.textAlign = 'center';
     ctx.fillText(card.label, mx, y + 46);
 
     /* Sub-label */
-    ctx.font = '14px sans-serif';
+    ctx.font = font(14);
     ctx.fillStyle = '#6B7280';
     ctx.fillText(card.sub, mx, y + 68);
 
@@ -287,17 +341,17 @@ async function renderGraphic(prices) {
     /* Price — dynamic font size so long numbers don't overflow */
     const priceStr = `Rs. ${fmt(card.tola)}`;
     const pSize    = priceStr.length > 14 ? 26 : 30;
-    ctx.font       = `bold ${pSize}px sans-serif`;
+    ctx.font       = font(pSize, 'bold');
     ctx.fillStyle  = '#FFFFFF';
     ctx.fillText(priceStr, mx, y + 128);
 
     /* Per-tola label */
-    ctx.font = '13px sans-serif';
+    ctx.font = font(13);
     ctx.fillStyle = '#6B7280';
     ctx.fillText('per tola', mx, y + 152);
 
     /* Per-gram */
-    ctx.font = '15px sans-serif';
+    ctx.font = font(15);
     ctx.fillStyle = '#9CA3AF';
     ctx.fillText(`Rs. ${fmt(card.gram)} / gram`, mx, y + 178);
 
@@ -317,12 +371,18 @@ async function renderGraphic(prices) {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.font = 'bold 16px sans-serif';
+  ctx.font = font(16, 'bold');
   ctx.fillStyle = '#E4B84D';
+  const refText = 'Quick Reference';
+  const refW    = ctx.measureText(refText).width;
+  const iconW   = 20, gap = 8;
+  const groupX  = cx - (iconW + gap + refW) / 2;
+  drawLightbulb(ctx, groupX + iconW / 2, infoY + 32);
+  ctx.textAlign = 'left';
+  ctx.fillText(refText, groupX + iconW + gap, infoY + 32);
   ctx.textAlign = 'center';
-  ctx.fillText('💡 Quick Reference', cx, infoY + 32);
 
-  ctx.font = '15px sans-serif';
+  ctx.font = font(15);
   ctx.fillStyle = '#6B7280';
   ctx.fillText('1 Tola = 11.664 g  ·  1 Aana = 0.729 g  ·  10% duty + 13% VAT on imports', cx, infoY + 60);
 
@@ -338,12 +398,12 @@ async function renderGraphic(prices) {
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.font = 'bold 26px sans-serif';
+  ctx.font = font(26, 'bold');
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
   ctx.fillText('Calculate Your Gold Value — Free', cx, ctaY + 54);
 
-  ctx.font = '18px sans-serif';
+  ctx.font = font(18);
   ctx.fillStyle = '#9CA3AF';
   ctx.fillText('Weight converter  ·  Making charges  ·  Investment tracker', cx, ctaY + 90);
   ctx.fillText('Price history  ·  Live chart  ·  Remittance rates', cx, ctaY + 118);
@@ -354,11 +414,11 @@ async function renderGraphic(prices) {
   urlGrad.addColorStop(0.5, '#F0D080');
   urlGrad.addColorStop(1, '#C9972E');
   ctx.fillStyle = urlGrad;
-  ctx.font = 'bold 30px sans-serif';
+  ctx.font = font(30, 'bold');
   ctx.fillText('goldpricenepal.online', cx, ctaY + 162);
 
   /* ── Footer ── */
-  ctx.font = '14px sans-serif';
+  ctx.font = font(14);
   ctx.fillStyle = '#374151';
   ctx.textAlign = 'center';
   ctx.fillText(

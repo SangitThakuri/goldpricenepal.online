@@ -32,7 +32,9 @@ jobs:
 
       - name: Install dependencies
         working-directory: social-automation
-        run: npm install
+        # Fonts are bundled in social-automation/fonts/ and registered by
+        # index.js — no system font packages are needed on the runner.
+        run: npm ci
 
       # ── DRY RUN ─────────────────────────────────────────────────────────
       - name: Post daily graphic (dry run)
