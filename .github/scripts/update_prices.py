@@ -3,9 +3,12 @@ Called by update-prices.yml after a successful FENEGOSIDA scrape.
 Reads env vars: GOLD, SILVER, DATE, TIMESTAMP
 Writes: data/prices.json (with prev-day fields), data/history.json
 """
+import glob
 import json
 import os
+import re
 import sys
+from datetime import datetime
 
 gold      = int(os.environ['GOLD'])
 silver    = int(os.environ['SILVER'])
@@ -57,3 +60,19 @@ history = history[-730:]
 with open(hist_path, 'w') as f:
     json.dump(history, f, separators=(',', ':'))
 print(f'history.json: {len(history)} records, latest={history[-1]}')
+
+# Bake a human-readable update date into static HTML so crawlers see a real
+# timestamp even before JavaScript runs. JS still replaces it with local time.
+updated_label = datetime.strptime(timestamp, '%Y-%m-%dT%H:%M:%SZ').strftime('%b %d, %Y')
+for page in glob.glob('*.html') + glob.glob('blog/*.html') + glob.glob('ne/*.html'):
+    with open(page, encoding='utf-8') as f:
+        html_text = f.read()
+    patched = re.sub(
+        r'(<[^>]*class="last-updated-time"[^>]*>)[^<]*(</span>)',
+        lambda m: m.group(1) + updated_label + m.group(2),
+        html_text,
+    )
+    if patched != html_text:
+        with open(page, 'w', encoding='utf-8') as f:
+            f.write(patched)
+print(f'Static update timestamps set to {updated_label}')

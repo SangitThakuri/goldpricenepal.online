@@ -15,8 +15,8 @@ const REFRESH_MS     = 5 * 60 * 1000;
 const AANA_PER_TOLA  = 16;
 const LAL_PER_AANA   = 10;   // 1 Tola = 16 Aana = 160 Lal
 
-const PRICES_JSON = './data/prices.json';
-const RATES_JSON  = './data/rates.json';
+const PRICES_JSON = '/data/prices.json';
+const RATES_JSON  = '/data/rates.json';
 const CDN_BASE    = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api';
 
 const state = {
@@ -113,7 +113,7 @@ async function fetchXAG(dateStr = 'latest') {
 ══════════════════════════════════════════ */
 async function fetchHistory() {
   try {
-    const arr = await fetchWithTimeout(`./data/history.json?v=${Date.now()}`, 8000).then(r => r.json());
+    const arr = await fetchWithTimeout(`/data/history.json?v=${Date.now()}`, 8000).then(r => r.json());
     if (!Array.isArray(arr)) return;
     state.history = arr
       .filter(r => r && typeof r.date === 'string' && Number(r.gold24k) >= 50000 && Number(r.gold24k) <= 700000)

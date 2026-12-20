@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="css/style.css" />
   <link rel="icon" type="image/png" href="favicon.svg" />
   <meta name="twitter:image" content="https://goldpricenepal.online/og-image.png" />
+  <link rel="alternate" type="application/rss+xml" title="Gold Price Nepal Blog" href="https://goldpricenepal.online/feed.xml" />
 </head>
 <body>
 
@@ -148,6 +149,18 @@
 
     </div>
   </div>
+
+    <h2>Free JSON endpoints for developers</h2>
+    <p>You can build your own widget or analysis without an API key. All three files are public, updated by the same automation that powers this site:</p>
+    <ul>
+      <li><code>/data/prices.json</code> — current 24K gold and silver per tola, previous-day values, and an <code>updatedAt</code> timestamp.</li>
+      <li><code>/data/history.json</code> — daily 24K gold and silver per tola since June 2025, in a compact array.</li>
+      <li><code>/data/rates.json</code> — daily USD-based exchange rates for 150+ currencies, including NPR.</li>
+    </ul>
+    <pre style="background:var(--dark-900);color:#E5E7EB;padding:16px;border-radius:10px;overflow:auto"><code>fetch('https://goldpricenepal.online/data/prices.json')
+  .then(r =&gt; r.json())
+  .then(d =&gt; console.log('24K per tola:', d.gold24kTola));</code></pre>
+    <p>Attribution to <strong>goldpricenepal.online</strong> and <strong>FENEGOSIDA</strong> is appreciated. The data is indicative and must not be used as the sole basis for a transaction.</p>
 </section>
 
 <footer class="site-footer">

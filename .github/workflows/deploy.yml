@@ -36,3 +36,8 @@ jobs:
             -H "Content-Type: application/json" \
             --data '{"purge_everything":true}'
           echo "Cache purged for zone $ZONE_ID"
+
+      - name: Submit updated URLs to IndexNow
+        env:
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
+        run: node scripts/indexnow.mjs
