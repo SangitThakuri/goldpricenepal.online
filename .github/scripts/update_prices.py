@@ -14,11 +14,22 @@ timestamp = os.environ['TIMESTAMP']
 hist_path  = 'data/history.json'
 price_path = 'data/prices.json'
 
+# Refuse implausible values instead of persisting garbage (e.g. the API
+# occasionally returns a placeholder of 1 for gold when the market is closed).
+if not (50000 <= gold <= 700000):
+    sys.exit(f'Refusing to write implausible gold price: {gold}')
+if not (500 <= silver <= 50000):
+    print(f'Ignoring implausible silver price: {silver}')
+    silver = 0
+
 try:
     with open(hist_path) as f:
         history = json.load(f)
 except Exception:
     history = []
+
+# Ignore corrupt historical rows when picking yesterday's price
+history = [h for h in history if 50000 <= int(h.get('gold24k', 0) or 0) <= 700000]
 
 # Most-recent entry strictly before today → yesterday's FENEGOSIDA price
 prev_entries = sorted([h for h in history if h.get('date', '') < date], key=lambda x: x['date'])

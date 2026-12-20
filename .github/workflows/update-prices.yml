@@ -47,9 +47,12 @@ jobs:
               elif "चाँदी" in rt and "१ तोला" in rt:
                   silver = val
 
-          if gold < 50000:
-              print("No gold price in API response — skipping update")
+          if gold < 50000 or gold > 700000:
+              print(f"Implausible gold price in API response ({gold}) — skipping update")
               sys.exit(0)
+          if silver and not (500 <= silver <= 50000):
+              print(f"Ignoring implausible silver price ({silver})")
+              silver = 0
 
           print(f"Fetched: gold={gold}, silver={silver}")
 

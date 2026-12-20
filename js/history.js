@@ -40,7 +40,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     ]);
 
     const prices  = await pricesRes.json();
-    const history = await histRes.json();
+    const rawHist = await histRes.json();
+    // Drop corrupt/implausible rows so one bad scrape can't flatten the chart
+    const history = (Array.isArray(rawHist) ? rawHist : [])
+      .filter(r => r && typeof r.date === 'string' && Number(r.gold24k) >= 50000 && Number(r.gold24k) <= 700000);
 
     state.todayPrices = prices;
 

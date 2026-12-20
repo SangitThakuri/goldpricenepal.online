@@ -26,11 +26,12 @@ const state = {
   yesterdayNPR:     0,
   xagNPR:           0,       // today's XAG in NPR per troy oz
   xagYestNPR:       0,       // yesterday's XAG in NPR per troy oz
-  usdNPR:           135,
+  usdNPR:           0,       // filled from XAU CDN or data/rates.json
   nepal24kTola:     0,       // FENEGOSIDA price (or fallback)
   nepal24kTolaPrev: 0,       // yesterday's FENEGOSIDA 24K price (from prices.json)
   silverTolaPrev:   0,       // yesterday's FENEGOSIDA silver price
   priceSource:      'loading',  // 'fenegosida' | 'international'
+  history:          [],      // real daily closes from data/history.json
   chartPeriod:      '7d',
   chartType:        'line',
   apexChart:        null
@@ -103,6 +104,24 @@ async function fetchXAU(dateStr) {
 }
 async function fetchXAG(dateStr = 'latest') {
   return fetchWithTimeout(`${CDN_BASE}@${dateStr}/v1/currencies/xag.json`, 10000).then(r => r.json());
+}
+
+/* ══════════════════════════════════════════
+   Real daily history (same-origin JSON written by GitHub Actions).
+   Corrupt rows (gold24k outside a plausible range) are dropped so a bad
+   scrape can never flatten the chart or the summary stats.
+══════════════════════════════════════════ */
+async function fetchHistory() {
+  try {
+    const arr = await fetchWithTimeout(`./data/history.json?v=${Date.now()}`, 8000).then(r => r.json());
+    if (!Array.isArray(arr)) return;
+    state.history = arr
+      .filter(r => r && typeof r.date === 'string' && Number(r.gold24k) >= 50000 && Number(r.gold24k) <= 700000)
+      .map(r => ({ date: r.date, gold24k: Number(r.gold24k), silver: Number(r.silver) || 0 }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  } catch (err) {
+    console.warn('[GPN] History fetch failed:', err);
+  }
 }
 
 /* ══════════════════════════════════════════
@@ -217,7 +236,7 @@ function calcPrices() {
    Render UI
 ══════════════════════════════════════════ */
 function renderUI() {
-  const { goldUSD, goldNPR, usdNPR, silverTolaNPR, yesterdayNPR,
+  const { goldNPR, silverTolaNPR, yesterdayNPR,
           nepal24kTola, nepal24kTolaPrev, silverTolaPrev, priceSource } = state;
   if (!nepal24kTola) return;
 
@@ -238,8 +257,7 @@ function renderUI() {
   set('ticker-gold',   `NPR ${fmt(p['24k'].perTola)}/tola`);
   set('ticker-22k',    `NPR ${fmt(p['22k'].perTola)}/tola`);
   set('ticker-silver', silverTolaNPR ? `NPR ${fmt(p.silver.perTola)}/tola` : '—');
-  set('ticker-usd',    `USD ${goldUSD.toFixed(2)}/oz`);
-  set('ticker-rate',   `1 USD = NPR ${usdNPR.toFixed(2)}`);
+  refreshFxUI();
 
   /* hero price cards */
   ['24k','22k','18k'].forEach(k => {
@@ -274,8 +292,6 @@ function renderUI() {
   }
 
   set('silver-price',    silverTolaNPR ? `NPR ${fmt(p.silver.perTola)}/tola` : '—');
-  set('forex-rate',      `1 USD = NPR ${usdNPR.toFixed(2)}`);
-  set('intl-gold-price', `USD ${goldUSD.toFixed(2)}/oz`);
 
   /* stats strip */
   set('stat-24k-tola',    fmt(p['24k'].perTola));
@@ -286,7 +302,7 @@ function renderUI() {
   const statChEl = el('stat-change');
   if (statChEl) {
     if (yestTola) {
-      statChEl.textContent = `${sign}${fmt(Math.abs(changeAbs))} (${sign}${changePct.toFixed(2)}%)`;
+      statChEl.textContent = `${isUp ? '+' : '-'}${fmt(Math.abs(changeAbs))} (${sign}${changePct.toFixed(2)}%)`;
       statChEl.style.color = isUp ? 'var(--green)' : 'var(--red)';
     } else {
       statChEl.textContent = '—';
@@ -364,54 +380,29 @@ function loadApexCharts(cb) {
   document.head.appendChild(s);
 }
 
-// null = intraday (24 hourly pts), number = daily pts
-const DAYS_MAP = { '1d': null, '7d': 7, '1m': 30, '3m': 90 };
+const DAYS_MAP = { '1d': 1, '7d': 7, '1m': 30, '3m': 90 };
 
-function makeHourlyLine(base) {
-  const vol = base * 0.0012, pts = [];
-  let p = base * 0.988;
-  const now = new Date();
-  for (let i = 23; i >= 0; i--) {
-    const d = new Date(now); d.setMinutes(0,0,0); d.setHours(d.getHours() - i);
-    p += (Math.random() - 0.47) * vol;
-    if (i === 0) p = base;
-    pts.push([d.getTime(), Math.round(Math.max(p, base * 0.978))]);
-  }
-  return pts;
+function nepalDateStr(d = nepalToday()) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
-function makeHourlyOHLC(base) {
-  const vol = base * 0.0012, data = [];
-  let close = base * 0.988;
-  const now = new Date();
-  for (let i = 23; i >= 0; i--) {
-    const d = new Date(now); d.setMinutes(0,0,0); d.setHours(d.getHours() - i);
-    const open = close, move = i === 0 ? base - close : (Math.random() - 0.47) * vol;
-    close = i === 0 ? base : Math.max(open + move, base * 0.978);
-    data.push({ x: d.getTime(), y: [Math.round(open), Math.round(Math.max(open,close)+Math.random()*vol*.4), Math.round(Math.min(open,close)-Math.random()*vol*.4), Math.round(close)] });
+
+// Real daily closes from data/history.json, with today's live 24K rate merged in.
+function historySeries(days) {
+  const hist = state.history || [];
+  if (!hist.length) return [];
+  const merged = hist.slice();
+  const today = nepalDateStr();
+  const last = merged[merged.length - 1];
+  if (last.date === today && state.nepal24kTola) last.gold24k = state.nepal24kTola;
+  else if (last.date !== today && state.nepal24kTola) {
+    merged.push({ date: today, gold24k: state.nepal24kTola });
   }
-  return data;
-}
-function makeLineData(base, days) {
-  const vol = base * 0.007, pts = [];
-  let p = base;
-  for (let i = days; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate()-i); d.setHours(10,0,0,0);
-    if (i > 0) p -= (Math.random()-.48)*vol; else p = base;
-    pts.push([d.getTime(), Math.round(Math.max(p, base*.85))]);
-  }
-  return pts;
-}
-function makeOHLC(base, days) {
-  const vol = base * 0.008, data = [];
-  let close = base * (1 - days * 0.001);
-  for (let i = days; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate()-i); d.setHours(10,0,0,0);
-    const open = i===0 ? close : close*(1+(Math.random()-.5)*0.003);
-    const move = i===0 ? base-close : (Math.random()-.46)*vol;
-    close = i===0 ? base : Math.max(open+move, base*.85);
-    data.push({ x: d.getTime(), y: [Math.round(open), Math.round(Math.max(open,close)+Math.random()*vol*.35), Math.round(Math.min(open,close)-Math.random()*vol*.35), Math.round(close)] });
-  }
-  return data;
+  if (days <= 1) return merged.slice(-2);   // yesterday's close → today's close
+  const cutoff = new Date(merged[merged.length - 1].date + 'T00:00:00');
+  cutoff.setDate(cutoff.getDate() - (days - 1));
+  const cutoffStr = nepalDateStr(cutoff);
+  return merged.filter(r => r.date >= cutoffStr);
 }
 
 const apexFmt = v => v ? 'NPR ' + Math.round(v).toLocaleString('en-NP') + '/Tola' : '';
@@ -447,16 +438,29 @@ function renderChart() {
   const container = el('goldChart');
   if (!container || !state.nepal24kTola) return;
 
-  const base = state.nepal24kTola;  // use FENEGOSIDA price as chart anchor
-  const days = DAYS_MAP[state.chartPeriod];
+  const days   = DAYS_MAP[state.chartPeriod] ?? 7;
+  const series = historySeries(days);
 
   if (state.apexChart) { state.apexChart.destroy(); state.apexChart = null; }
 
+  if (!series.length) {
+    container.innerHTML = '<p style="text-align:center;padding:40px;color:#9CA3AF">Historical data unavailable</p>';
+    return;
+  }
+  container.innerHTML = '';
+
+  const ts = r => new Date(r.date + 'T10:00:00').getTime();
   let opts;
   if (state.chartType === 'candlestick') {
-    opts = buildCandleOpts(days === null ? makeHourlyOHLC(base) : makeOHLC(base, days));
+    // Daily closes only: open = previous close, high/low = max/min of the two.
+    const candles = series.map((r, i) => {
+      const close = Math.round(r.gold24k);
+      const open  = i > 0 ? Math.round(series[i - 1].gold24k) : close;
+      return { x: ts(r), y: [open, Math.max(open, close), Math.min(open, close), close] };
+    });
+    opts = buildCandleOpts(candles);
   } else {
-    opts = buildLineOpts(days === null ? makeHourlyLine(base) : makeLineData(base, days));
+    opts = buildLineOpts(series.map(r => [ts(r), Math.round(r.gold24k)]));
   }
 
   state.apexChart = new ApexCharts(container, opts);
@@ -891,7 +895,7 @@ function renderTracker() {
     const dateStr = fmtDate(inv.date);
 
     const pnlCell = hasPrice
-      ? `<span class="trend-pill ${isUp ? 'up' : 'down'}">${isUp ? '▲' : '▼'} ${sign}NPR ${fmt(Math.abs(pnl))} (${sign}${pnlPct.toFixed(2)}%)</span>`
+      ? `<span class="trend-pill ${isUp ? 'up' : 'down'}">${isUp ? '▲' : '▼'} ${isUp ? '+' : '-'}NPR ${fmt(Math.abs(pnl))} (${sign}${pnlPct.toFixed(2)}%)</span>`
       : '—';
 
     html += `
@@ -948,7 +952,7 @@ function renderTracker() {
   const pnlEl = el('tr-pnl');
   if (pnlEl) {
     pnlEl.innerHTML = p
-      ? `<span class="${pnlColor}">${pnlSign}NPR ${fmt(Math.abs(totalPnl))}<br><small style="font-size:.76rem;font-weight:500;opacity:.85">(${pnlSign}${totalPnlPct.toFixed(2)}%)</small></span>`
+      ? `<span class="${pnlColor}">${pnlUp ? '+' : '-'}NPR ${fmt(Math.abs(totalPnl))}<br><small style="font-size:.76rem;font-weight:500;opacity:.85">(${pnlSign}${totalPnlPct.toFixed(2)}%)</small></span>`
       : '—';
   }
   set('tr-holdings', `${investments.length} position${investments.length !== 1 ? 's' : ''}`);
@@ -1052,7 +1056,7 @@ function setupPushNotifications() {
 
 // Fires from renderUI() each time prices refresh
 function maybeSendPriceNotification(gold24k) {
-  if (Notification.permission !== 'granted') return;
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   const last = parseInt(sessionStorage.getItem('gnp_last_notif_price') || '0', 10);
   if (!last) { sessionStorage.setItem('gnp_last_notif_price', String(gold24k)); return; }
   if (last === gold24k) return;
@@ -1122,6 +1126,13 @@ async function fetchRemitRates() {
   REMIT_PAIRS.forEach(({ code }) => {
     rates[code] = code === 'usd' ? nprPerUsd : (nprPerUsd / (usdRates[code] || 1));
   });
+
+  // Use this as the fallback USD/NPR rate when the XAU CDN is unavailable
+  if (nprPerUsd > 0) {
+    state.usdNPR = nprPerUsd;
+    refreshFxUI();
+  }
+
   renderRemitCards(rates, rateDate);
 }
 
@@ -1300,17 +1311,28 @@ function updateGoalPlanner() {
 
 /* ── view toggle (Table ↔ Chart) ── */
 function setupViewToggle() {
-  els('.view-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      els('.view-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-pressed','false'); });
-      btn.classList.add('active'); btn.setAttribute('aria-pressed','true');
-      const view = btn.dataset.view;
-      const tableEl = el('view-table'), chartEl = el('view-chart');
-      if (tableEl) tableEl.style.display = view === 'table' ? '' : 'none';
-      if (chartEl) chartEl.style.display = view === 'chart' ? '' : 'none';
-      if (view === 'chart') loadApexCharts(renderChart);
+  const showView = view => {
+    els('.view-btn').forEach(b => {
+      const on = b.dataset.view === view;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
     });
-  });
+    const tableEl = el('view-table'), chartEl = el('view-chart');
+    if (tableEl) tableEl.style.display = view === 'table' ? '' : 'none';
+    if (chartEl) chartEl.style.display = view === 'chart' ? '' : 'none';
+    if (view === 'chart') loadApexCharts(renderChart);
+  };
+
+  els('.view-btn').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.view)));
+
+  // Deep link: /#chart (nav "Chart" link) opens the chart view
+  const syncFromHash = () => {
+    if (location.hash !== '#chart') return;
+    showView('chart');
+    requestAnimationFrame(() => el('chart')?.scrollIntoView({ block: 'start' }));
+  };
+  window.addEventListener('hashchange', syncFromHash);
+  syncFromHash();
 }
 
 /* ── nav ── */
@@ -1533,6 +1555,19 @@ function renderGoldUSD() {
   usd.textContent = `≈ $${usdPerTola.toFixed(0)} USD / tola`;
 }
 
+// Update every place that shows USD/NPR or spot USD/oz (called from renderUI
+// and again when rates.json arrives, so the rate is never stuck on a default).
+function refreshFxUI() {
+  const { usdNPR, goldUSD } = state;
+  const rateTxt = usdNPR > 0 ? `1 USD = NPR ${usdNPR.toFixed(2)}` : '1 USD = NPR —';
+  set('ticker-rate', rateTxt);
+  set('forex-rate',  rateTxt);
+  const usdTxt = goldUSD > 0 ? `USD ${goldUSD.toFixed(2)}/oz` : '—';
+  set('ticker-usd',      usdTxt);
+  set('intl-gold-price', usdTxt);
+  renderGoldUSD();
+}
+
 /* ══════════════════════════════════════════
    FESTIVAL COUNTDOWN
 ══════════════════════════════════════════ */
@@ -1718,22 +1753,36 @@ function setupPriceAlerts() {
 function checkPriceAlerts() {
   const curr = state.nepal24kTola;
   if (!curr) return;
-  loadAlerts().forEach(a => {
+  const alerts = loadAlerts();
+  let changed = false;
+
+  alerts.forEach(a => {
     const hit = (a.dir === 'below' && curr < a.threshold) || (a.dir === 'above' && curr > a.threshold);
-    if (!hit) return;
+
+    // Notify only once per crossing — reset when the price is back on the other side
+    if (!hit) {
+      if (a.fired) { a.fired = false; changed = true; }
+      return;
+    }
+    if (a.fired) return;
+    a.fired = true;
+    changed = true;
+
     const notif = el('alert-notification');
     if (notif) {
       notif.textContent = `🔔 Gold price alert: 24K is NPR ${Math.round(curr).toLocaleString('en-NP')}/tola — ${a.dir} your target of NPR ${Math.round(a.threshold).toLocaleString('en-NP')}`;
       notif.hidden = false;
       setTimeout(() => { notif.hidden = true; }, 10000);
     }
-    if (Notification.permission === 'granted') {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification('Gold Price Alert — Nepal', {
         body: `24K is now NPR ${Math.round(curr).toLocaleString('en-NP')}/tola`,
         icon: '/favicon.svg',
       });
     }
   });
+
+  if (changed) saveAlerts(alerts);
 }
 
 /* ── boot ── */
@@ -1753,9 +1802,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupLanguageToggle();
   setupPriceAlerts();
   renderFestivalCountdown();
-  await fetchPrices();
+  setupCalculator();           // wire up before network so inputs work immediately
+  const pricesPromise = fetchPrices();
   fetchRemitRates();           // parallel — doesn't block price render
+  fetchHistory().then(() => {
+    const chartView = el('view-chart');
+    if (chartView && chartView.style.display !== 'none' && window.ApexCharts) renderChart();
+  });
+  await pricesPromise;
   initTickerScroll();
-  setupCalculator();
   setInterval(fetchPrices, REFRESH_MS);
 });
