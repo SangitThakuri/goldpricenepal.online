@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Gold Price Nepal — Live Widget</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: transparent; }
+    body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+
+    .gpn-widget {
+      display: flex; flex-direction: column;
+      background: #1A1200;
+      border: 1px solid #3D2E00;
+      border-radius: 10px;
+      overflow: hidden;
+      width: 300px;
+      color: #F5F0E0;
+    }
+    .gpn-widget-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px;
+      background: linear-gradient(135deg, #1A1200, #2E2205);
+      border-bottom: 1px solid #3D2E00;
+    }
+    .gpn-widget-brand {
+      display: flex; align-items: center; gap: 7px;
+      color: #E4B84D; font-size: .78rem; font-weight: 700;
+      text-decoration: none; white-space: nowrap;
+    }
+    .gpn-widget-live {
+      display: flex; align-items: center; gap: 5px;
+      color: #4ADE80; font-size: .6rem; font-weight: 700; letter-spacing: .6px;
+    }
+    .gpn-widget-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: #4ADE80; box-shadow: 0 0 0 3px rgba(74,222,128,.15);
+    }
+    .gpn-widget-rows { padding: 6px 0; }
+    .gpn-widget-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 14px;
+      border-bottom: 1px solid rgba(228,184,77,.08);
+    }
+    .gpn-widget-row:last-child { border-bottom: none; }
+    .gpn-widget-metal { font-size: .78rem; color: #B8A882; }
+    .gpn-widget-purity { font-size: .65rem; color: #6B5E3E; margin-top: 1px; }
+    .gpn-widget-price { text-align: right; }
+    .gpn-widget-val { font-size: .92rem; font-weight: 700; color: #F5F0E0; white-space: nowrap; }
+    .gpn-widget-change { font-size: .65rem; margin-top: 2px; }
+    .gpn-widget-change.up   { color: #4ADE80; }
+    .gpn-widget-change.down { color: #F87171; }
+    .gpn-widget-change.flat { color: #6B7280; }
+    .gpn-widget-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 14px;
+      border-top: 1px solid #3D2E00;
+      background: rgba(0,0,0,.2);
+      font-size: .62rem; color: #8A7955;
+    }
+    .gpn-widget-footer a { color: #7A6340; text-decoration: none; }
+    .gpn-widget-footer a:hover { color: #E4B84D; }
+  </style>
+</head>
+<body>
+  <div id="widget"><div class="gpn-widget"><div class="gpn-widget-rows"><div class="gpn-widget-row">Loading…</div></div></div></div>
+
+  <script>
+  (function () {
+    var fmt = function (n) { return Math.round(n).toLocaleString('en-NP'); };
+
+    function render(d) {
+      var gold = Number(d.gold24kTola) || 0;
+      var silver = Number(d.silverTola) || 0;
+      var prev = Number(d.gold24kTolaPrev) || 0;
+      var diff = prev ? gold - prev : 0;
+      var cls = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
+      var chg = diff > 0 ? '+' + fmt(diff) : diff < 0 ? fmt(diff) : '—';
+      var time = d.updatedAt
+        ? new Date(d.updatedAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+        : '—';
+
+      document.getElementById('widget').innerHTML =
+        '<div class="gpn-widget">' +
+          '<div class="gpn-widget-header">' +
+            '<a class="gpn-widget-brand" href="https://goldpricenepal.online/" target="_blank" rel="noopener">' +
+              '<svg width="16" height="14" viewBox="0 0 22 20" xmlns="http://www.w3.org/2000/svg"><path d="M1 18.5L8 4L13 11.5L17 2.5L21 18.5H1Z" fill="rgba(228,184,77,0.35)"/><path d="M8 4L13 11.5L17 2.5L20.5 18.5H2L8 4Z" fill="rgba(228,184,77,0.65)"/><path d="M13 11.5L17 2.5L20 18.5H9L11.5 18.5Z" fill="#E4B84D"/></svg>' +
+              'Gold Price Nepal' +
+            '</a>' +
+            '<div class="gpn-widget-live"><div class="gpn-widget-dot"></div>LIVE</div>' +
+          '</div>' +
+          '<div class="gpn-widget-rows">' +
+            '<div class="gpn-widget-row">' +
+              '<div><div class="gpn-widget-metal">Fine Gold</div><div class="gpn-widget-purity">24K · per tola</div></div>' +
+              '<div class="gpn-widget-price"><div class="gpn-widget-val">' + (gold ? 'NPR ' + fmt(gold) : '—') + '</div><div class="gpn-widget-change ' + cls + '">' + chg + '</div></div>' +
+            '</div>' +
+            '<div class="gpn-widget-row">' +
+              '<div><div class="gpn-widget-metal">Tejabi Gold</div><div class="gpn-widget-purity">22K · per tola</div></div>' +
+              '<div class="gpn-widget-price"><div class="gpn-widget-val">' + (gold ? 'NPR ' + fmt(gold * 22 / 24) : '—') + '</div></div>' +
+            '</div>' +
+            '<div class="gpn-widget-row">' +
+              '<div><div class="gpn-widget-metal">Silver (Chandi)</div><div class="gpn-widget-purity">per tola</div></div>' +
+              '<div class="gpn-widget-price"><div class="gpn-widget-val" style="font-size:.8rem;color:#94A3B8">' + (silver ? 'NPR ' + fmt(silver) : '—') + '</div></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="gpn-widget-footer">' +
+            '<span>Updated ' + time + '</span>' +
+            '<a href="https://goldpricenepal.online/" target="_blank" rel="noopener">goldpricenepal.online</a>' +
+          '</div>' +
+        '</div>';
+    }
+
+    async function load() {
+      try {
+        var res = await fetch('/data/prices.json?_=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        render(await res.json());
+      } catch (err) {
+        document.getElementById('widget').textContent = 'Prices temporarily unavailable';
+      }
+    }
+
+    load();
+    setInterval(load, 5 * 60 * 1000);
+  })();
+  </script>
+</body>
+</html>

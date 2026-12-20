@@ -2,8 +2,8 @@
   "name": "Gold Price Nepal",
   "short_name": "GoldNP",
   "description": "Live FENEGOSIDA gold and silver prices in Nepal — 24K, 22K and Silver rates per tola",
-  "start_url": "./index.html",
-  "id": "./index.html",
+  "start_url": "/",
+  "id": "/",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
@@ -24,13 +24,13 @@
     {
       "name": "Today's Gold Rate",
       "short_name": "Rates",
-      "url": "./index.html#rates",
+      "url": "/#rates",
       "description": "Check today's live FENEGOSIDA gold price"
     },
     {
       "name": "Gold Calculator",
       "short_name": "Calculator",
-      "url": "./index.html#calculator",
+      "url": "/#calculator",
       "description": "Calculate gold value for any weight"
     },
     {

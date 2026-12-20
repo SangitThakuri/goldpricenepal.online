@@ -4,7 +4,7 @@
 
 // importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js');
 
-const CACHE    = 'gnp-v10';   // bump to force full reinstall on all devices
+const CACHE    = 'gnp-v11';   // bump to force full reinstall on all devices
 const PRECACHE = [
   './',
   './index.html',
