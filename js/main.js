@@ -344,7 +344,6 @@ function renderUI() {
   updateShowroom();
   renderTracker();
   updateGoalPlanner();
-  injectPriceSchema();
   maybeSendPriceNotification(nepal24kTola);
   renderPriceContext();
   renderGoldUSD();
@@ -605,134 +604,6 @@ function updateShowroom() {
   set('sr-gold-value',  `NPR ${metalVal.toLocaleString('en-NP')}`);
   set('sr-making-cost', makingPct > 0 ? `NPR ${makeVal.toLocaleString('en-NP')}` : 'None');
   set('sr-total',       `NPR ${total.toLocaleString('en-NP')}`);
-}
-
-/* ══════════════════════════════════════════
-   Dynamic JSON-LD price schema injection
-   Runs after each price fetch so Google sees
-   fresh numeric values, not placeholder zeros.
-══════════════════════════════════════════ */
-function injectPriceSchema() {
-  const schemaEl = document.getElementById('priceSchema');
-  if (!schemaEl || !state.nepal24kTola) return;
-
-  const p     = calcPrices();
-  const gold24 = Math.round(p['24k'].perTola);
-  const gold22 = Math.round(p['22k'].perTola);
-  const silver = Math.round(state.silverTolaNPR || 0);
-
-  // priceValidUntil = end of today (Nepal is UTC+5:45, round to midnight UTC+6)
-  const tomorrow = new Date();
-  tomorrow.setUTCHours(18, 15, 0, 0);        // 18:15 UTC ≈ midnight Nepal (UTC+5:45)
-  if (tomorrow <= new Date()) tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-  const validUntil = tomorrow.toISOString().split('T')[0];
-
-  // Build graph with real numeric prices — no commas, no currency symbols
-  const graph = [
-    {
-      '@type': 'Product',
-      '@id': 'https://goldpricenepal.online/#gold-24k',
-      'name': 'Fine Gold 24K Price in Nepal',
-      'description': `Today's official FENEGOSIDA 24K Fine Gold price: NPR ${gold24} per tola. Updated every 4 hours.`,
-      'image': 'https://goldpricenepal.online/logo.svg',
-      'brand': { '@type': 'Brand', 'name': 'FENEGOSIDA' },
-      'offers': {
-        '@type': 'Offer',
-        'priceCurrency': 'NPR',
-        'price': gold24,
-        'priceValidUntil': validUntil,
-        'availability': 'https://schema.org/InStock',
-        'url': 'https://goldpricenepal.online/',
-        'seller': { '@type': 'Organization', 'name': 'goldpricenepal.online' },
-        'shippingDetails': {
-          '@type': 'OfferShippingDetails',
-          'shippingRate': { '@type': 'MonetaryAmount', 'value': '0', 'currency': 'NPR' },
-          'shippingDestination': { '@type': 'DefinedRegion', 'addressCountry': 'NP' },
-          'deliveryTime': {
-            '@type': 'ShippingDeliveryTime',
-            'handlingTime': { '@type': 'QuantitativeValue', 'minValue': 0, 'maxValue': 1, 'unitCode': 'DAY' },
-            'transitTime':  { '@type': 'QuantitativeValue', 'minValue': 1, 'maxValue': 3, 'unitCode': 'DAY' }
-          }
-        },
-        'hasMerchantReturnPolicy': {
-          '@type': 'MerchantReturnPolicy',
-          'applicableCountry': 'NP',
-          'returnPolicyCategory': 'https://schema.org/MerchantReturnNotPermitted'
-        }
-      }
-    },
-    {
-      '@type': 'Product',
-      '@id': 'https://goldpricenepal.online/#gold-22k',
-      'name': 'Tejabi Gold 22K Price in Nepal',
-      'description': `Today's FENEGOSIDA Tejabi 22K Gold price: NPR ${gold22} per tola. Updated every 4 hours.`,
-      'image': 'https://goldpricenepal.online/logo.svg',
-      'brand': { '@type': 'Brand', 'name': 'FENEGOSIDA' },
-      'offers': {
-        '@type': 'Offer',
-        'priceCurrency': 'NPR',
-        'price': gold22,
-        'priceValidUntil': validUntil,
-        'availability': 'https://schema.org/InStock',
-        'url': 'https://goldpricenepal.online/',
-        'seller': { '@type': 'Organization', 'name': 'goldpricenepal.online' },
-        'shippingDetails': {
-          '@type': 'OfferShippingDetails',
-          'shippingRate': { '@type': 'MonetaryAmount', 'value': '0', 'currency': 'NPR' },
-          'shippingDestination': { '@type': 'DefinedRegion', 'addressCountry': 'NP' },
-          'deliveryTime': {
-            '@type': 'ShippingDeliveryTime',
-            'handlingTime': { '@type': 'QuantitativeValue', 'minValue': 0, 'maxValue': 1, 'unitCode': 'DAY' },
-            'transitTime':  { '@type': 'QuantitativeValue', 'minValue': 1, 'maxValue': 3, 'unitCode': 'DAY' }
-          }
-        },
-        'hasMerchantReturnPolicy': {
-          '@type': 'MerchantReturnPolicy',
-          'applicableCountry': 'NP',
-          'returnPolicyCategory': 'https://schema.org/MerchantReturnNotPermitted'
-        }
-      }
-    }
-  ];
-
-  if (silver > 0) {
-    graph.push({
-      '@type': 'Product',
-      '@id': 'https://goldpricenepal.online/#silver',
-      'name': 'Silver (Chandi) Price in Nepal',
-      'description': `Today's FENEGOSIDA Silver price: NPR ${silver} per tola. Updated every 4 hours.`,
-      'image': 'https://goldpricenepal.online/logo.svg',
-      'brand': { '@type': 'Brand', 'name': 'FENEGOSIDA' },
-      'offers': {
-        '@type': 'Offer',
-        'priceCurrency': 'NPR',
-        'price': silver,
-        'priceValidUntil': validUntil,
-        'availability': 'https://schema.org/InStock',
-        'url': 'https://goldpricenepal.online/',
-        'seller': { '@type': 'Organization', 'name': 'goldpricenepal.online' },
-        'shippingDetails': {
-          '@type': 'OfferShippingDetails',
-          'shippingRate': { '@type': 'MonetaryAmount', 'value': '0', 'currency': 'NPR' },
-          'shippingDestination': { '@type': 'DefinedRegion', 'addressCountry': 'NP' },
-          'deliveryTime': {
-            '@type': 'ShippingDeliveryTime',
-            'handlingTime': { '@type': 'QuantitativeValue', 'minValue': 0, 'maxValue': 1, 'unitCode': 'DAY' },
-            'transitTime':  { '@type': 'QuantitativeValue', 'minValue': 1, 'maxValue': 3, 'unitCode': 'DAY' }
-          }
-        },
-        'hasMerchantReturnPolicy': {
-          '@type': 'MerchantReturnPolicy',
-          'applicableCountry': 'NP',
-          'returnPolicyCategory': 'https://schema.org/MerchantReturnNotPermitted'
-        }
-      }
-    });
-  }
-
-  try {
-    schemaEl.textContent = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
-  } catch (_) {}
 }
 
 /* ══════════════════════════════════════════
@@ -1615,7 +1486,7 @@ const TRANS = {
     'nav.chart':'Chart','nav.history':'History','nav.tracker':'Tracker',
     'nav.about':'About','nav.contact':'Contact',
     'hero.h1':"Today's Gold Price<br>in <span>Nepal</span>",
-    'hero.sub':'Live gold rates from <strong>FENEGOSIDA</strong>, updated every 5 minutes',
+    'hero.sub':'Live gold rates from <strong>FENEGOSIDA</strong>, updated daily',
     'hero.auto':'Auto-updated · Last:',
     'card.24k':'Fine Gold (24K)','card.22k':'Tejabi Gold (22K)','card.silver':'Silver (Chandi)',
     'pertola.lg':'per tola (11.664g)','pertola.sm':'per tola',
