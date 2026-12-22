@@ -29,10 +29,22 @@ try:
     except Exception as e:
         print(f'XAU spot price not baked into rates.json: {e}')
 
-    with open('data/rates.json', 'w') as f:
-        json.dump(output, f, separators=(',', ':'))
+    # Skip timestamp-free no-ops: rewriting an identical file would commit
+    # and deploy the site again without any visible change.
+    try:
+        with open('data/rates.json') as f:
+            old = json.load(f)
+    except Exception:
+        old = {}
 
-    print(f"rates.json: npr={npr:.4f}, {len(usd)} currencies, xau={output.get('xau', {}).get('usd', '—')}, date={data.get('date', '')}")
+    same = old.get('date') == output['date'] and old.get('usd', {}).get('npr') == npr
+    same = same and old.get('xau', {}).get('usd') == output.get('xau', {}).get('usd')
+    if same:
+        print('rates.json unchanged — skipping write')
+    else:
+        with open('data/rates.json', 'w') as f:
+            json.dump(output, f, separators=(',', ':'))
+        print(f"rates.json: npr={npr:.4f}, {len(usd)} currencies, xau={output.get('xau', {}).get('usd', '—')}, date={data.get('date', '')}")
 
 except Exception as e:
     print(f'rates.json update skipped: {e}')

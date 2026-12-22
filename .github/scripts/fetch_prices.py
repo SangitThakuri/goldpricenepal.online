@@ -15,6 +15,10 @@ from datetime import datetime, timedelta, timezone
 
 API_URL = "https://api.fenegosida.org/api/website/v1/Dashboard/today"
 NPT = timezone(timedelta(hours=5, minutes=45))
+# Steps in one GitHub Actions job share /tmp. The freshness check compares the
+# fetched rate against what was persisted, instead of relying on a timestamp
+# that would force a commit (and a Cloudflare deploy) on every no-op run.
+STATUS_PATH = os.environ.get("FETCH_STATUS_PATH", "/tmp/gpn_fetch_status.json")
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; GoldPriceNepal/1.0)",
@@ -80,12 +84,24 @@ def fetch(url=API_URL):
         return json.loads(response.read())
 
 
+def write_status(ok, **fields):
+    payload = {
+        "ok": ok,
+        "fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        **fields,
+    }
+    try:
+        with open(STATUS_PATH, "w") as fh:
+            json.dump(payload, fh)
+    except Exception as exc:
+        print(f"Could not write fetch status: {exc}")
+
+
 def main():
     try:
         data = fetch()
     except Exception as exc:
-        # Transient network failure: keep the existing data. check_freshness.py
-        # fails the job if this persists beyond the allowed age.
+        write_status(False, reason=f"API fetch failed: {exc}")
         print(f"FENEGOSIDA API fetch failed: {exc} — keeping existing data")
         return 0
 
@@ -93,6 +109,7 @@ def main():
     rate_date, prev_rate_date = parse_rate_dates(data)
 
     if not 50000 <= gold <= 700000:
+        write_status(False, reason=f"Implausible fine-gold rate ({gold})")
         print(f"::warning::Implausible fine-gold rate from API ({gold}) — skipping update")
         return 0
     if silver and not (500 <= silver <= 50000):
@@ -106,6 +123,7 @@ def main():
         silver_prev = 0
 
     print(f"Fetched: gold={gold} (prev={gold_prev}), silver={silver} (prev={silver_prev})")
+    write_status(True, gold=gold, silver=silver, rate_date=rate_date)
 
     now = datetime.now(timezone.utc)
     env = {

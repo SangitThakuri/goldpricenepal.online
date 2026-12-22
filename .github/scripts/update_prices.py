@@ -51,31 +51,56 @@ prev        = prev_entries[-1] if prev_entries else {}
 gold_prev   = gold_prev_api if 50000 <= gold_prev_api <= 700000 else prev.get('gold24k', 0)
 silver_prev = silver_prev_api if 500 <= silver_prev_api <= 50000 else prev.get('silver', 0)
 
-# prices.json — include prev-day so frontend never needs external CDN for change pill
-prices_data = {
+# prices.json — include prev-day so frontend never needs external CDN for change pill.
+# Only write when a value actually changes: a timestamp-only rewrite would make
+# every 4h run commit and trigger a Cloudflare deploy for no new rate.
+try:
+    with open(price_path) as f:
+        old_prices = json.load(f)
+except Exception:
+    old_prices = {}
+
+price_values = {
     'gold24kTola':     gold,
     'silverTola':      silver,
     'gold24kTolaPrev': gold_prev,
     'silverTolaPrev':  silver_prev,
-    'updatedAt':       timestamp,
 }
-with open(price_path, 'w') as f:
-    json.dump(prices_data, f, separators=(',', ':'))
-print(f'prices.json: gold={gold} (prev={gold_prev}), silver={silver} (prev={silver_prev})')
+prices_changed = any(old_prices.get(k) != v for k, v in price_values.items())
+if prices_changed:
+    with open(price_path, 'w') as f:
+        json.dump({**price_values, 'updatedAt': timestamp}, f, separators=(',', ':'))
+    print(f'prices.json: gold={gold} (prev={gold_prev}), silver={silver} (prev={silver_prev})')
+else:
+    print(f'prices.json unchanged (gold={gold}, silver={silver}) — skipping write')
 
 # history.json — drop rows dated after the published rate (written by the old
 # clock-based logic), backfill the API's previous-day row, upsert this one.
-history = [h for h in history if h.get('date', '') <= rate_date]
+new_history = [h for h in history if h.get('date', '') <= rate_date]
 if prev_rate_date and prev_rate_date < rate_date and 50000 <= gold_prev <= 700000:
-    history = [h for h in history if h.get('date') != prev_rate_date]
-    history.append({'date': prev_rate_date, 'gold24k': gold_prev, 'silver': silver_prev})
-history = [h for h in history if h.get('date') != rate_date]
-history.append({'date': rate_date, 'gold24k': gold, 'silver': silver})
-history.sort(key=lambda x: x['date'])
-history = history[-730:]
-with open(hist_path, 'w') as f:
-    json.dump(history, f, separators=(',', ':'))
-print(f'history.json: {len(history)} records, latest={history[-1]}')
+    new_history = [h for h in new_history if h.get('date') != prev_rate_date]
+    new_history.append({'date': prev_rate_date, 'gold24k': gold_prev, 'silver': silver_prev})
+new_history = [h for h in new_history if h.get('date') != rate_date]
+new_history.append({'date': rate_date, 'gold24k': gold, 'silver': silver})
+new_history.sort(key=lambda x: x['date'])
+new_history = new_history[-730:]
+
+try:
+    with open(hist_path) as f:
+        old_history = json.load(f)
+except Exception:
+    old_history = None
+history_changed = new_history != old_history
+if history_changed:
+    with open(hist_path, 'w') as f:
+        json.dump(new_history, f, separators=(',', ':'))
+    print(f'history.json: {len(new_history)} records, latest={new_history[-1]}')
+else:
+    print('history.json unchanged — skipping write')
+
+if not (prices_changed or history_changed):
+    print('No data changed — skipping HTML re-render')
+    sys.exit(0)
 
 # Bake a human-readable update date into static HTML so crawlers see a real
 # timestamp even before JavaScript runs. JS still replaces it with local time.

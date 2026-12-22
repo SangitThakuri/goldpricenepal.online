@@ -90,6 +90,7 @@ class FreshnessTests(unittest.TestCase):
             env = {
                 **os.environ,
                 "MAX_PRICE_AGE_HOURS": str(max_age),
+                "FETCH_STATUS_PATH": os.path.join(tmp, "no-status.json"),
             }
             return subprocess.run(
                 [sys.executable, os.path.join(SCRIPTS, "check_freshness.py")],
@@ -114,13 +115,51 @@ class FreshnessTests(unittest.TestCase):
 
     def test_missing_file_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "FETCH_STATUS_PATH": os.path.join(tmp, "no-status.json")}
             result = subprocess.run(
                 [sys.executable, os.path.join(SCRIPTS, "check_freshness.py")],
                 cwd=tmp,
+                env=env,
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(result.returncode, 1)
+
+
+class FetchStatusTests(unittest.TestCase):
+    def run_check(self, prices, status):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "data"))
+            status_path = os.path.join(tmp, "status.json")
+            with open(os.path.join(tmp, "data", "prices.json"), "w") as fh:
+                json.dump(prices, fh)
+            with open(status_path, "w") as fh:
+                json.dump(status, fh)
+            env = {**os.environ, "FETCH_STATUS_PATH": status_path}
+            return subprocess.run(
+                [sys.executable, os.path.join(SCRIPTS, "check_freshness.py")],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+
+    prices = {"gold24kTola": 248100, "silverTola": 3150, "updatedAt": "2020-01-01T00:00:00Z"}
+    ok = {"ok": True, "gold": 248100, "silver": 3150, "rate_date": "2026-12-21"}
+
+    def test_matching_rate_passes_even_with_old_timestamp(self):
+        result = self.run_check(self.prices, self.ok)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_drifted_gold_fails(self):
+        result = self.run_check(self.prices, {**self.ok, "gold": 250000})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("rate drift", result.stdout.lower())
+
+    def test_failed_fetch_fails(self):
+        result = self.run_check(self.prices, {"ok": False, "reason": "API down"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("api down", result.stdout.lower())
 
 
 if __name__ == "__main__":
