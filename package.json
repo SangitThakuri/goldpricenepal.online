@@ -5,7 +5,8 @@
   "main": "sw.js",
   "scripts": {
     "deploy": "wrangler deploy",
-    "dev": "wrangler dev"
+    "dev": "wrangler dev",
+    "test": "python3 -m unittest discover -s tests -v"
   },
   "repository": {
     "type": "git",

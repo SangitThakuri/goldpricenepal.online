@@ -27,6 +27,7 @@ const state = {
   xagNPR:           0,       // today's XAG in NPR per troy oz
   xagYestNPR:       0,       // yesterday's XAG in NPR per troy oz
   usdNPR:           0,       // filled from XAU CDN or data/rates.json
+  intlGoldUSD:      0,       // XAU spot from data/rates.json (CDN-blocked fallback)
   nepal24kTola:     0,       // FENEGOSIDA price (or fallback)
   nepal24kTolaPrev: 0,       // yesterday's FENEGOSIDA 24K price (from prices.json)
   silverTolaPrev:   0,       // yesterday's FENEGOSIDA silver price
@@ -134,7 +135,7 @@ async function fetchPrices() {
   try {
     const [fenegosidaRes, xauTodayRes, xauYestRes, xagTodayRes, xagYestRes] = await Promise.allSettled([
       fetchFENEGOSIDA(),
-      fetchXAU(isoDate(0)),
+      fetchXAU('latest'),
       fetchXAU(isoDate(1)),
       fetchXAG(),
       fetchXAG(isoDate(1))
@@ -975,6 +976,7 @@ async function fetchRemitRates() {
     if (!data?.usd?.npr) throw new Error('rates.json missing usd.npr field');
     usdRates = data.usd;
     rateDate = data.date;
+    state.intlGoldUSD = Number(data?.xau?.usd) || 0;
   } catch (localErr) {
     console.error('Fetch failure context [rates.json local]:', localErr);
 
@@ -1433,7 +1435,8 @@ function refreshFxUI() {
   const rateTxt = usdNPR > 0 ? `1 USD = NPR ${usdNPR.toFixed(2)}` : '1 USD = NPR —';
   set('ticker-rate', rateTxt);
   set('forex-rate',  rateTxt);
-  const usdTxt = goldUSD > 0 ? `USD ${goldUSD.toFixed(2)}/oz` : '—';
+  const spotUSD = goldUSD > 0 ? goldUSD : state.intlGoldUSD;
+  const usdTxt = spotUSD > 0 ? `USD ${spotUSD.toFixed(2)}/oz` : '—';
   set('ticker-usd',      usdTxt);
   set('intl-gold-price', usdTxt);
   renderGoldUSD();

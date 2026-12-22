@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""
+Fetch FENEGOSIDA's official daily rates and persist them via update_prices.py.
+
+Kept as a standalone module (instead of an inline workflow heredoc) so the
+parsing rules can be unit-tested — a bad API row silently froze prices for
+three days in Dec 2026.
+"""
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from datetime import datetime, timezone
+
+API_URL = "https://api.fenegosida.org/api/website/v1/Dashboard/today"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; GoldPriceNepal/1.0)",
+    "Origin": "https://fenegosida.org",
+    "Referer": "https://fenegosida.org/",
+}
+
+
+def _int(value):
+    """API sends floats (e.g. 248100.00) and occasionally null/placeholders."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_rates(data):
+    """Return (gold, gold_prev, silver, silver_prev) from the API payload.
+
+    Only "छापावाल सुन" is fine/hallmark gold. Matching plain "सुन" would also
+    match "तेजाबी सुन", which the API reports as a placeholder of 1 and which
+    used to overwrite the real price.
+    """
+    gold = gold_prev = silver = silver_prev = 0
+    for item in data or []:
+        if not isinstance(item, dict):
+            continue
+        rt = item.get("rateType", "") or ""
+        val = _int(item.get("todayBaseRatePerGram"))
+        pval = _int(item.get("yestardayBaseRatePerGram"))
+        if "छापावाल" in rt and "सुन" in rt and "१ तोला" in rt:
+            gold, gold_prev = val, pval
+        elif "चाँदी" in rt and "१ तोला" in rt:
+            silver, silver_prev = val, pval
+    return gold, gold_prev, silver, silver_prev
+
+
+def fetch(url=API_URL):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=20) as response:
+        return json.loads(response.read())
+
+
+def main():
+    try:
+        data = fetch()
+    except Exception as exc:
+        # Transient network failure: keep the existing data. check_freshness.py
+        # fails the job if this persists beyond the allowed age.
+        print(f"FENEGOSIDA API fetch failed: {exc} — keeping existing data")
+        return 0
+
+    gold, gold_prev, silver, silver_prev = parse_rates(data)
+
+    if not 50000 <= gold <= 700000:
+        print(f"::warning::Implausible fine-gold rate from API ({gold}) — skipping update")
+        return 0
+    if silver and not (500 <= silver <= 50000):
+        print(f"::warning::Ignoring implausible silver rate ({silver})")
+        silver = silver_prev = 0
+
+    # Bad/missing "yesterday" values fall back to history in update_prices.py.
+    if gold_prev and not (50000 <= gold_prev <= 700000):
+        gold_prev = 0
+    if silver_prev and not (500 <= silver_prev <= 50000):
+        silver_prev = 0
+
+    print(f"Fetched: gold={gold} (prev={gold_prev}), silver={silver} (prev={silver_prev})")
+
+    now = datetime.now(timezone.utc)
+    env = {
+        **os.environ,
+        "GOLD": str(gold),
+        "SILVER": str(silver),
+        "GOLD_PREV": str(gold_prev),
+        "SILVER_PREV": str(silver_prev),
+        "DATE": now.strftime("%Y-%m-%d"),
+        "TIMESTAMP": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "update_prices.py")
+    subprocess.run([sys.executable, script], env=env, check=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -16,66 +16,12 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Fetch and persist FENEGOSIDA prices
-        run: |
-          # FENEGOSIDA migrated to a React SPA — prices now served via REST API
-          python3 << 'PYEOF'
-          import json, urllib.request, subprocess, sys, os
-          from datetime import datetime, timezone
-
-          url = "https://api.fenegosida.org/api/website/v1/Dashboard/today"
-          req = urllib.request.Request(url, headers={
-              "User-Agent": "Mozilla/5.0 (compatible; GoldPriceNepal/1.0)",
-              "Origin": "https://fenegosida.org",
-              "Referer": "https://fenegosida.org/",
-          })
-
-          try:
-              with urllib.request.urlopen(req, timeout=20) as r:
-                  data = json.loads(r.read())
-          except Exception as e:
-              print(f"FENEGOSIDA API fetch failed: {e} — keeping existing data unchanged")
-              sys.exit(0)
-
-          gold = silver = 0
-          gold_prev = silver_prev = 0
-          for item in data:
-              rt   = item.get("rateType", "")
-              val  = int(item.get("todayBaseRatePerGram", 0) or 0)
-              pval = int(item.get("yestardayBaseRatePerGram", 0) or 0)
-              # Match only FINE gold (छापावाल सुन). Matching plain "सुन" also
-              # catches "तेजाबी सुन", whose API value is a placeholder of 1 and
-              # used to overwrite the real price → guard skipped every update.
-              if "छापावाल" in rt and "सुन" in rt and "१ तोला" in rt:
-                  gold, gold_prev = val, pval
-              elif "चाँदी" in rt and "१ तोला" in rt:
-                  silver, silver_prev = val, pval
-
-          if gold < 50000 or gold > 700000:
-              print(f"Implausible gold price in API response ({gold}) — skipping update")
-              sys.exit(0)
-          if silver and not (500 <= silver <= 50000):
-              print(f"Ignoring implausible silver price ({silver})")
-              silver = silver_prev = 0
-          # Ignore missing/placeholder "yesterday" values so update_prices.py
-          # falls back to its history-derived previous close.
-          if gold_prev and not (50000 <= gold_prev <= 700000): gold_prev = 0
-          if silver_prev and not (500 <= silver_prev <= 50000): silver_prev = 0
-
-          print(f"Fetched: gold={gold} (prev={gold_prev}), silver={silver} (prev={silver_prev})")
-
-          now = datetime.now(timezone.utc)
-          env = {
-              **os.environ,
-              "GOLD":       str(gold),
-              "SILVER":     str(silver),
-              "GOLD_PREV":  str(gold_prev),
-              "SILVER_PREV": str(silver_prev),
-              "DATE":       now.strftime("%Y-%m-%d"),
-              "TIMESTAMP":  now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-          }
-          subprocess.run(["python3", ".github/scripts/update_prices.py"], env=env, check=True)
-          PYEOF
+        run: python3 .github/scripts/fetch_prices.py
 
       - name: Fetch exchange rates server-side
         run: |
@@ -84,7 +30,17 @@ jobs:
             -H "User-Agent: Mozilla/5.0 (compatible; GoldPriceNepal/1.0)" \
             --max-time 30 \
             -o /tmp/rates_raw.json || echo "{}" > /tmp/rates_raw.json
+          curl -s \
+            "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json" \
+            -H "User-Agent: Mozilla/5.0 (compatible; GoldPriceNepal/1.0)" \
+            --max-time 30 \
+            -o /tmp/xau_raw.json || echo "{}" > /tmp/xau_raw.json
           python3 .github/scripts/update_rates.py
+
+      # Runs even if the fetch step failed: a silent no-op must not look green.
+      - name: Verify prices are fresh
+        if: always()
+        run: python3 .github/scripts/check_freshness.py
 
       - name: Commit updated data
         id: commit
