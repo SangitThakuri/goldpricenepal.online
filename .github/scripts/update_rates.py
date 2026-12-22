@@ -5,10 +5,14 @@ Writes: data/rates.json in the same structure as the fawazahmed0 CDN API
         so the frontend can switch between local and CDN with zero schema changes.
 """
 import json
+import os
 import sys
 
+RATES_RAW = os.environ.get('RATES_RAW_PATH', '/tmp/rates_raw.json')
+XAU_RAW = os.environ.get('XAU_RAW_PATH', '/tmp/xau_raw.json')
+
 try:
-    with open('/tmp/rates_raw.json') as f:
+    with open(RATES_RAW) as f:
         data = json.load(f)
 
     usd = data.get('usd', {})
@@ -22,7 +26,7 @@ try:
     # "Intl Gold" widget works even when the browser's CDN request is blocked.
     output = {'date': data.get('date', ''), 'usd': usd}
     try:
-        with open('/tmp/xau_raw.json') as f:
+        with open(XAU_RAW) as f:
             xau = json.load(f).get('xau', {})
         if xau.get('usd'):
             output['xau'] = {'usd': xau['usd']}
