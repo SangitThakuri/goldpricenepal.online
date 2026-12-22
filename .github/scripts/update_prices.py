@@ -1,6 +1,6 @@
 """
 Called by update-prices.yml after a successful FENEGOSIDA scrape.
-Reads env vars: GOLD, SILVER, DATE, TIMESTAMP
+Reads env vars: GOLD, SILVER, GOLD_PREV, SILVER_PREV, DATE, TIMESTAMP
 Writes: data/prices.json (with prev-day fields), data/history.json
 """
 import glob
@@ -10,9 +10,11 @@ import re
 import sys
 from datetime import datetime
 
-gold      = int(os.environ['GOLD'])
-silver    = int(os.environ['SILVER'])
-date      = os.environ['DATE']
+gold        = int(os.environ['GOLD'])
+silver      = int(os.environ['SILVER'])
+gold_prev_api   = int(os.environ.get('GOLD_PREV') or 0)
+silver_prev_api = int(os.environ.get('SILVER_PREV') or 0)
+date        = os.environ['DATE']
 timestamp = os.environ['TIMESTAMP']
 hist_path  = 'data/history.json'
 price_path = 'data/prices.json'
@@ -35,11 +37,13 @@ except Exception:
 # Ignore corrupt historical rows when picking yesterday's price
 history = [h for h in history if 50000 <= int(h.get('gold24k', 0) or 0) <= 700000]
 
-# Most-recent entry strictly before today → yesterday's FENEGOSIDA price
+# Most-recent entry strictly before today → yesterday's FENEGOSIDA price.
+# The API's own "yesterday" value is preferred: history has gaps (no weekend
+# rows), so a history-derived prev can be several days old and wrong.
 prev_entries = sorted([h for h in history if h.get('date', '') < date], key=lambda x: x['date'])
 prev        = prev_entries[-1] if prev_entries else {}
-gold_prev   = prev.get('gold24k', 0)
-silver_prev = prev.get('silver',  0)
+gold_prev   = gold_prev_api if 50000 <= gold_prev_api <= 700000 else prev.get('gold24k', 0)
+silver_prev = silver_prev_api if 500 <= silver_prev_api <= 50000 else prev.get('silver', 0)
 
 # prices.json — include prev-day so frontend never needs external CDN for change pill
 prices_data = {

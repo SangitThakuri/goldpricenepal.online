@@ -1549,6 +1549,7 @@ textarea.form-control { resize: vertical; min-height: 130px; }
   margin-top: 12px;
   line-height: 1.5;
 }
+.market-closed-banner[hidden] { display: none; }
 .market-closed-banner svg { flex-shrink: 0; }
 
 /* =====================================================================
@@ -1594,6 +1595,7 @@ textarea.form-control { resize: vertical; min-height: 130px; }
   font-size: .8rem; font-weight: 600;
   margin-top: 8px;
 }
+.price-context[hidden]  { display: none; }
 .price-context.ctx-up   { background: #DCFCE7; color: #15803D; }
 .price-context.ctx-down { background: #FEE2E2; color: #B91C1C; }
 .price-context.ctx-flat { background: var(--dark-100); color: var(--dark-500); }

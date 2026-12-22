@@ -38,31 +38,41 @@ jobs:
               sys.exit(0)
 
           gold = silver = 0
+          gold_prev = silver_prev = 0
           for item in data:
-              rt  = item.get("rateType", "")
-              val = int(item.get("todayBaseRatePerGram", 0) or 0)
-              # "सुन" = gold, "चाँदी" = silver, "१ तोला" = 1 tola
-              if "सुन" in rt and "१ तोला" in rt:
-                  gold = val
+              rt   = item.get("rateType", "")
+              val  = int(item.get("todayBaseRatePerGram", 0) or 0)
+              pval = int(item.get("yestardayBaseRatePerGram", 0) or 0)
+              # Match only FINE gold (छापावाल सुन). Matching plain "सुन" also
+              # catches "तेजाबी सुन", whose API value is a placeholder of 1 and
+              # used to overwrite the real price → guard skipped every update.
+              if "छापावाल" in rt and "सुन" in rt and "१ तोला" in rt:
+                  gold, gold_prev = val, pval
               elif "चाँदी" in rt and "१ तोला" in rt:
-                  silver = val
+                  silver, silver_prev = val, pval
 
           if gold < 50000 or gold > 700000:
               print(f"Implausible gold price in API response ({gold}) — skipping update")
               sys.exit(0)
           if silver and not (500 <= silver <= 50000):
               print(f"Ignoring implausible silver price ({silver})")
-              silver = 0
+              silver = silver_prev = 0
+          # Ignore missing/placeholder "yesterday" values so update_prices.py
+          # falls back to its history-derived previous close.
+          if gold_prev and not (50000 <= gold_prev <= 700000): gold_prev = 0
+          if silver_prev and not (500 <= silver_prev <= 50000): silver_prev = 0
 
-          print(f"Fetched: gold={gold}, silver={silver}")
+          print(f"Fetched: gold={gold} (prev={gold_prev}), silver={silver} (prev={silver_prev})")
 
           now = datetime.now(timezone.utc)
           env = {
               **os.environ,
-              "GOLD":      str(gold),
-              "SILVER":    str(silver),
-              "DATE":      now.strftime("%Y-%m-%d"),
-              "TIMESTAMP": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "GOLD":       str(gold),
+              "SILVER":     str(silver),
+              "GOLD_PREV":  str(gold_prev),
+              "SILVER_PREV": str(silver_prev),
+              "DATE":       now.strftime("%Y-%m-%d"),
+              "TIMESTAMP":  now.strftime("%Y-%m-%dT%H:%M:%SZ"),
           }
           subprocess.run(["python3", ".github/scripts/update_prices.py"], env=env, check=True)
           PYEOF
