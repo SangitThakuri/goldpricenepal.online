@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, ".github", "scripts")
 sys.path.insert(0, SCRIPTS)
 
-from fetch_prices import _int, parse_rates  # noqa: E402
+from fetch_prices import _int, parse_rates, parse_rate_dates  # noqa: E402
 
 
 def item(rate_type, today, yesterday=0):
@@ -62,6 +62,23 @@ class ParseRatesTests(unittest.TestCase):
         self.assertEqual(_int(None), 0)
         self.assertEqual(_int("n/a"), 0)
         self.assertEqual(_int(3150), 3150)
+
+
+class RateDateTests(unittest.TestCase):
+    def test_utc_published_at_converts_to_nepal_date(self):
+        data = [item("छापावाल सुन (१ तोला)", 248100)]
+        data[0]["todayDate"] = "2026-12-21T04:50:41.922+00:00"
+        data[0]["yestardayDate"] = "2026-12-20T04:41:08.22+00:00"
+        self.assertEqual(parse_rate_dates(data), ("2026-12-21", "2026-12-20"))
+
+    def test_late_evening_utc_rolls_to_next_nepal_day(self):
+        data = [item("छापावाल सुन (१ तोला)", 248100)]
+        data[0]["todayDate"] = "2026-12-21T20:30:00+00:00"
+        self.assertEqual(parse_rate_dates(data)[0], "2026-12-22")
+
+    def test_missing_dates_are_safe(self):
+        self.assertEqual(parse_rate_dates([item("छापावाल सुन (१ तोला)", 1)]), ("", ""))
+        self.assertEqual(parse_rate_dates([]), ("", ""))
 
 
 class FreshnessTests(unittest.TestCase):

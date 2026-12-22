@@ -11,9 +11,10 @@ import os
 import subprocess
 import sys
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 API_URL = "https://api.fenegosida.org/api/website/v1/Dashboard/today"
+NPT = timezone(timedelta(hours=5, minutes=45))
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; GoldPriceNepal/1.0)",
@@ -51,6 +52,28 @@ def parse_rates(data):
     return gold, gold_prev, silver, silver_prev
 
 
+def _nepal_date(value):
+    """FENEGOSIDA timestamps are UTC; the published rate is dated in NPT."""
+    try:
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(NPT).strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        return ""
+
+
+def parse_rate_dates(data):
+    """Return (published date, previous published date) for the fine-gold row."""
+    for item in data or []:
+        if not isinstance(item, dict):
+            continue
+        rt = item.get("rateType", "") or ""
+        if "छापावाल" in rt and "सुन" in rt and "१ तोला" in rt:
+            return _nepal_date(item.get("todayDate")), _nepal_date(item.get("yestardayDate"))
+    return "", ""
+
+
 def fetch(url=API_URL):
     req = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(req, timeout=20) as response:
@@ -67,6 +90,7 @@ def main():
         return 0
 
     gold, gold_prev, silver, silver_prev = parse_rates(data)
+    rate_date, prev_rate_date = parse_rate_dates(data)
 
     if not 50000 <= gold <= 700000:
         print(f"::warning::Implausible fine-gold rate from API ({gold}) — skipping update")
@@ -91,6 +115,8 @@ def main():
         "GOLD_PREV": str(gold_prev),
         "SILVER_PREV": str(silver_prev),
         "DATE": now.strftime("%Y-%m-%d"),
+        "RATE_DATE": rate_date or now.strftime("%Y-%m-%d"),
+        "PREV_RATE_DATE": prev_rate_date,
         "TIMESTAMP": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "update_prices.py")

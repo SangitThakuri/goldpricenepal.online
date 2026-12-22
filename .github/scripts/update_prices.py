@@ -1,6 +1,7 @@
 """
 Called by update-prices.yml after a successful FENEGOSIDA scrape.
-Reads env vars: GOLD, SILVER, GOLD_PREV, SILVER_PREV, DATE, TIMESTAMP
+Reads env vars: GOLD, SILVER, GOLD_PREV, SILVER_PREV, DATE, RATE_DATE,
+PREV_RATE_DATE, TIMESTAMP
 Writes: data/prices.json (with prev-day fields), data/history.json
 """
 import glob
@@ -15,6 +16,11 @@ silver      = int(os.environ['SILVER'])
 gold_prev_api   = int(os.environ.get('GOLD_PREV') or 0)
 silver_prev_api = int(os.environ.get('SILVER_PREV') or 0)
 date        = os.environ['DATE']
+# FENEGOSIDA publishes once daily ~10:35 NPT. Its rate date can be a day
+# behind the runner clock (e.g. early morning before that day's publication),
+# so history/meta must use the published date, not the fetch date.
+rate_date   = os.environ.get('RATE_DATE') or date
+prev_rate_date = os.environ.get('PREV_RATE_DATE', '')
 timestamp = os.environ['TIMESTAMP']
 hist_path  = 'data/history.json'
 price_path = 'data/prices.json'
@@ -40,7 +46,7 @@ history = [h for h in history if 50000 <= int(h.get('gold24k', 0) or 0) <= 70000
 # Most-recent entry strictly before today → yesterday's FENEGOSIDA price.
 # The API's own "yesterday" value is preferred: history has gaps (no weekend
 # rows), so a history-derived prev can be several days old and wrong.
-prev_entries = sorted([h for h in history if h.get('date', '') < date], key=lambda x: x['date'])
+prev_entries = sorted([h for h in history if h.get('date', '') < rate_date], key=lambda x: x['date'])
 prev        = prev_entries[-1] if prev_entries else {}
 gold_prev   = gold_prev_api if 50000 <= gold_prev_api <= 700000 else prev.get('gold24k', 0)
 silver_prev = silver_prev_api if 500 <= silver_prev_api <= 50000 else prev.get('silver', 0)
@@ -57,9 +63,14 @@ with open(price_path, 'w') as f:
     json.dump(prices_data, f, separators=(',', ':'))
 print(f'prices.json: gold={gold} (prev={gold_prev}), silver={silver} (prev={silver_prev})')
 
-# history.json — upsert today, keep newest 730 days
-history = [h for h in history if h.get('date') != date]
-history.append({'date': date, 'gold24k': gold, 'silver': silver})
+# history.json — drop rows dated after the published rate (written by the old
+# clock-based logic), backfill the API's previous-day row, upsert this one.
+history = [h for h in history if h.get('date', '') <= rate_date]
+if prev_rate_date and prev_rate_date < rate_date and 50000 <= gold_prev <= 700000:
+    history = [h for h in history if h.get('date') != prev_rate_date]
+    history.append({'date': prev_rate_date, 'gold24k': gold_prev, 'silver': silver_prev})
+history = [h for h in history if h.get('date') != rate_date]
+history.append({'date': rate_date, 'gold24k': gold, 'silver': silver})
 history.sort(key=lambda x: x['date'])
 history = history[-730:]
 with open(hist_path, 'w') as f:
@@ -139,7 +150,7 @@ id_values['tbl-silver-tola'] = values['silver-tola']
 id_values['tbl-silver-gram'] = 'NPR ' + gram(silver)
 id_values['tbl-silver-10g']  = 'NPR ' + money(silver / TOLA_GRAMS * 10)
 
-date_label = datetime.strptime(date, '%Y-%m-%d').strftime('%b %d, %Y')
+date_label = datetime.strptime(rate_date, '%Y-%m-%d').strftime('%b %d, %Y')
 titles = {
     'index.html': f"Today's Gold Price in Nepal | 24K NPR {money(gold)}/Tola",
     '24k-gold-price-nepal.html': f"24K Gold Price in Nepal Today | NPR {money(gold)}/Tola",
